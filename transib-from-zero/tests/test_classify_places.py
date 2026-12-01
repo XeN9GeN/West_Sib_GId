@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 
 from geoalchemy2.elements import WKTElement
 
@@ -90,6 +91,100 @@ class ClassifyPlacesTests(unittest.TestCase):
         self.assertEqual(place.exclusion_reason, "pending_review")
         self.assertEqual(place.railway_distance_m, 100.0)
         self.assertIsNotNone(place.railway_distance_checked_at)
+
+    def test_radius_audit_snapshot_keeps_fields_that_r001_does_not_write(self):
+        place = self._place()
+        classified_at = datetime(2026, 1, 15, tzinfo=timezone.utc)
+        place.classified_at = classified_at
+        place.excluded_from_map = True
+        place.exclusion_reason = "pending_review"
+        place.size_priority = 9.0
+        place.classification_evidence = [{
+            "rule": "previous_decision",
+            "fact": "сохранённое значение",
+            "source": "test",
+        }]
+        previous_evidence = place.classification_evidence
+        result_evidence = ({
+            "rule": "R-001",
+            "fact": "outside_railway_radius",
+            "source": "railway_distance",
+        },)
+        result = Classification(
+            category="heritage",
+            subcategory="monuments_memorials",
+            object_class="heritage",
+            decision="excluded",
+            exclusion_reason="outside_railway_radius",
+            size_priority=1.0,
+            legacy_type1=None,
+            legacy_type2=None,
+            evidence=result_evidence,
+            taxonomy_version=self.taxonomy["version"],
+        )
+        db = _DBStub()
+
+        changed, _ = _apply_result(
+            db,
+            place,
+            result,
+            None,
+            self.taxonomy,
+            None,
+            is_demo=False,
+            dry_run=False,
+        )
+
+        self.assertTrue(changed)
+        self.assertEqual(len(db.added), 1)
+        new_value = db.added[0].new_value
+        self.assertEqual(new_value["size_priority"], 9.0)
+        self.assertEqual(new_value["classification_evidence"], previous_evidence)
+        self.assertEqual(place.size_priority, 9.0)
+        self.assertEqual(place.classification_evidence, previous_evidence)
+
+    def test_locked_result_is_not_recorded_as_an_applied_snapshot(self):
+        place = self._place()
+        classified_at = datetime(2026, 1, 15, tzinfo=timezone.utc)
+        place.classified_at = classified_at
+        place.classification_locked = True
+        place.excluded_from_map = True
+        place.exclusion_reason = "manual_exclusion"
+        place.category = "heritage"
+        place.subcategory = "monuments_memorials"
+        place.object_class = "heritage"
+        db = _DBStub()
+        result = Classification(
+            category="tourism",
+            subcategory="zoos",
+            object_class="tourism",
+            decision="pending_review",
+            exclusion_reason="pending_review",
+            size_priority=1.5,
+            legacy_type1=None,
+            legacy_type2=None,
+            evidence=({"rule": "different", "fact": "ignored", "source": "test"},),
+            taxonomy_version="99.0",
+        )
+
+        changed, _ = _apply_result(
+            db,
+            place,
+            result,
+            None,
+            self.taxonomy,
+            None,
+            is_demo=False,
+            dry_run=False,
+        )
+
+        self.assertFalse(changed)
+        self.assertEqual(db.added, [])
+        self.assertEqual(place.classified_at, classified_at)
+        self.assertEqual(place.taxonomy_version, None)
+        self.assertEqual(place.category, "heritage")
+        self.assertEqual(place.subcategory, "monuments_memorials")
+        self.assertEqual(place.exclusion_reason, "manual_exclusion")
 
     def test_demo_duplicate_matching_uses_distance_name_or_wikidata(self):
         demo = {

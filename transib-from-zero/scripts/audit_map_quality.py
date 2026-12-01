@@ -34,6 +34,7 @@ def _visible_condition_sql():
         WHERE excluded_from_map = false
           AND classified_at IS NOT NULL
           AND railway_distance_checked_at IS NOT NULL
+          AND railway_distance_m IS NOT NULL
     """
 
 
@@ -48,6 +49,59 @@ def _map_taxonomy_visibility_sql():
               )
           )
     """
+
+
+def _missing_registry_fields(row):
+    return tuple(
+        field
+        for field in ("rule_id", "exclusion_reason", "taxonomy_version")
+        if not str(row[field] or "").strip()
+    )
+
+
+def _visible_taxonomy_findings(places, taxonomy):
+    subcategory_categories = {
+        subcategory["id"]: category["id"]
+        for category in taxonomy["categories"]
+        for subcategory in category["subcategories"]
+    }
+
+    missing_category = []
+    missing_subcategory = []
+    invalid_subcategory = []
+    category_mismatch = []
+    unclassified = []
+    for place in places:
+        category = place["category"]
+        subcategory = place["subcategory"]
+        if not category or not str(category).strip():
+            missing_category.append(f"{place['id']}: {place['name']}")
+        if not subcategory or not str(subcategory).strip():
+            missing_subcategory.append(f"{place['id']}: {place['name']}")
+        elif subcategory not in subcategory_categories:
+            invalid_subcategory.append(
+                f"{place['id']}: subcategory={subcategory}"
+            )
+        elif category != subcategory_categories[subcategory]:
+            category_mismatch.append(
+                f"{place['id']}: category={category}, "
+                f"subcategory={subcategory}"
+            )
+        if place["object_class"] == "unclassified":
+            unclassified.append(f"{place['id']}: {place['name']}")
+
+    return [
+        AuditFinding("18.4 Видимая обычная строка без category",
+                     len(missing_category), tuple(missing_category)),
+        AuditFinding("18.4 Видимая обычная строка без subcategory",
+                     len(missing_subcategory), tuple(missing_subcategory)),
+        AuditFinding("18.4 Подкатегория вне YAML",
+                     len(invalid_subcategory), tuple(invalid_subcategory)),
+        AuditFinding("18.4 Несовпадение категории и подкатегории",
+                     len(category_mismatch), tuple(category_mismatch)),
+        AuditFinding("18.4 Видимый unclassified",
+                     len(unclassified), tuple(unclassified)),
+    ]
 
 
 def run_sql_audit(connection):
@@ -86,16 +140,18 @@ def run_sql_audit(connection):
     findings.append(AuditFinding("18.2 Исключённые без причины", len(excluded_without_reason),
                                 tuple(f"{row['id']}: {row['name']}" for row in excluded_without_reason)))
 
-    registry = _rows(connection, """
-        SELECT e.id, e.osm_poi_id
+    registry_rows = _rows(connection, """
+        SELECT e.id, e.osm_poi_id, e.rule_id, e.exclusion_reason,
+               e.taxonomy_version, p.id AS linked_poi_id
         FROM osm_poi_exclusion_registry e
         LEFT JOIN osm_pois p ON p.id = e.osm_poi_id
         WHERE e.is_active = true
-          AND (p.id IS NULL OR e.rule_id IS NULL
-               OR e.exclusion_reason IS NULL OR e.taxonomy_version IS NULL)
         ORDER BY e.id
-        LIMIT 100
     """)
+    registry = [
+        row for row in registry_rows
+        if row["linked_poi_id"] is None or _missing_registry_fields(row)
+    ]
     findings.append(AuditFinding("18.2 Реестр жёстких исключений", len(registry),
                                 tuple(f"{row['id']}: osm_poi_id={row['osm_poi_id']}" for row in registry)))
 
@@ -117,7 +173,6 @@ def run_sql_audit(connection):
         SELECT id, name
         FROM culture_place
         {_visible_condition_sql()}
-        {_map_taxonomy_visibility_sql()}
           AND type2::text = 'monument'
           AND subcategory IS NULL
         ORDER BY id
@@ -194,17 +249,6 @@ def run_sql_audit(connection):
 
 def run_taxonomy_audit(connection, taxonomy):
     findings = []
-    subcategories = {
-        subcategory["id"]
-        for category in taxonomy["categories"]
-        for subcategory in category["subcategories"]
-    }
-    subcategory_categories = {
-        subcategory["id"]: category["id"]
-        for category in taxonomy["categories"]
-        for subcategory in category["subcategories"]
-    }
-
     visible_regular = _rows(connection, """
         SELECT id, name, category, subcategory, object_class, excluded_from_map,
                exclusion_reason, type2::text AS type2
@@ -212,37 +256,11 @@ def run_taxonomy_audit(connection, taxonomy):
         WHERE excluded_from_map = false
           AND classified_at IS NOT NULL
           AND railway_distance_checked_at IS NOT NULL
-          AND origin IS DISTINCT FROM 'demo'
-          AND category IS NOT NULL
-          AND subcategory IS NOT NULL
-          AND object_class <> 'unclassified'
+          AND railway_distance_m IS NOT NULL
+          AND origin IN ('osm', 'manual')
         ORDER BY id
     """)
-
-    invalid_subcategory = []
-    category_mismatch = []
-    unclassified = []
-    for place in visible_regular:
-        subcategory = place["subcategory"]
-        if subcategory not in subcategories:
-            invalid_subcategory.append(f"{place['id']}: subcategory={subcategory}")
-        elif place["category"] != subcategory_categories[subcategory]:
-            category_mismatch.append(
-                f"{place['id']}: category={place['category']}, "
-                f"subcategory={subcategory}"
-            )
-        if place["object_class"] == "unclassified":
-            unclassified.append(f"{place['id']}: {place['name']}")
-
-    findings.append(AuditFinding("18.4 Подкатегория вне YAML",
-                                len(invalid_subcategory),
-                                tuple(invalid_subcategory)))
-    findings.append(AuditFinding("18.4 Несовпадение категории и подкатегории",
-                                len(category_mismatch),
-                                tuple(category_mismatch)))
-    findings.append(AuditFinding("18.4 Видимый unclassified",
-                                len(unclassified),
-                                tuple(unclassified)))
+    findings.extend(_visible_taxonomy_findings(visible_regular, taxonomy))
     category_count = connection.execute(text("""
         SELECT COUNT(*) FROM culture_place
         WHERE category = 'railway_heritage'
@@ -262,7 +280,6 @@ def run_taxonomy_audit(connection, taxonomy):
                                  f"Число строк: {museum_count}")))
 
     rule_ids = {rule["id"] for rule in taxonomy["exclude_rules"]}
-    reasons = set(taxonomy["exclusion_reasons"])
     registry_rows = _rows(connection, """
         SELECT rule_id, exclusion_reason
         FROM osm_poi_exclusion_registry
@@ -271,8 +288,8 @@ def run_taxonomy_audit(connection, taxonomy):
     invalid_registry = [
         f"{row['rule_id']}: {row['exclusion_reason']}"
         for row in registry_rows
-        if row["rule_id"] not in rule_ids | reasons
-        or row["exclusion_reason"] not in reasons
+        if row["rule_id"] not in rule_ids
+        or row["exclusion_reason"] not in taxonomy["exclusion_reasons"]
     ]
     findings.append(AuditFinding("18.2 Правила реестра есть в YAML",
                                 len(invalid_registry),

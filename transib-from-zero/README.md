@@ -115,10 +115,29 @@ docker compose exec db pg_dump -U transsib transsib > backup_before_taxonomy.sql
 docker compose up -d --build backend
 ```
 
+Заполнение `origin` выполняется отдельной командой и не запускает
+классификацию, расчёт расстояний, импорт или обновление описаний. По умолчанию
+команда работает только на чтение и перед выводом плана проверяет ожидаемые
+2434 строки OSM и 40 demo-строк:
+
+```powershell
+docker compose exec -e DATABASE_URL=postgresql://transsib:transsib@db:5432/transsib_test backend python -m scripts.backfill_origin --dry-run
+```
+
+Не используйте `--apply`, пока владелец не согласовал целевую БД и её
+резервную копию. После согласования команда обновляет только `origin` в одной
+транзакции:
+
+```powershell
+docker compose exec -e DATABASE_URL=postgresql://transsib:transsib@db:5432/transsib_test backend python -m scripts.backfill_origin --apply
+```
+
+`classify_places` does not perform an origin backfill.
+
 Пробный прогон классификации не изменяет данные:
 
 ```powershell
-docker compose exec backend python -m scripts.classify_places --dry-run --report
+docker compose exec -e DATABASE_URL=postgresql://transsib:transsib@db:5432/transsib_test backend python -m scripts.classify_places --dry-run --report
 ```
 
 Только после проверки отчёта запускайте боевую классификацию:

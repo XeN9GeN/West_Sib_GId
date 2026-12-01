@@ -30,16 +30,11 @@ def classify_places(
     taxonomy: dict[str, Any],
     *,
     dry_run: bool = True,
-    backfill_origin: bool = False,
     recompute_descriptions: bool = False,
     reports_dir: Path = REPORTS_DIR,
     place_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """Выполняет классификацию в переданной сессии, не обращаясь к глобальной БД."""
-    origin_backfill = _backfill_origin(db, dry_run) if backfill_origin else {
-        "osm": 0,
-        "demo": 0,
-    }
     radius = taxonomy["settings"]["railway_radius_meters"]
     distance_updates = _update_railway_distances(db, radius, dry_run, place_ids)
     if dry_run:
@@ -53,9 +48,12 @@ def classify_places(
     demo_places = _load_demo_places()
     summary: dict[str, Any] = {
         "dry_run": dry_run,
-        "origin_backfill": origin_backfill,
         "distance_updates": distance_updates,
         "classification_updates": 0,
+        "r001_suppressed_differences": {
+            "size_priority": 0,
+            "classification_evidence": 0,
+        },
         "description_updates": 0,
         "decisions": {"include": 0, "pending_review": 0, "excluded": 0},
         "by_subcategory": {},
@@ -141,6 +139,13 @@ def classify_places(
                     taxonomy,
                     previous_state=previous_state,
                 )
+
+            if decision.exclusion_reason == "outside_railway_radius":
+                suppressed = summary["r001_suppressed_differences"]
+                if place.size_priority != decision.size_priority:
+                    suppressed["size_priority"] += 1
+                if (place.classification_evidence or []) != list(decision.evidence):
+                    suppressed["classification_evidence"] += 1
 
             changed, description_changed = _apply_result(
                 db,
@@ -305,59 +310,6 @@ def _calculate_railway_distances(
         distances.update((row.id, row.distance_m) for row in rows)
         offset += len(rows)
     return distances
-
-
-def _backfill_origin(db: Session, dry_run: bool) -> dict[str, int]:
-    demo_places = _load_demo_places()
-    if dry_run:
-        osm_count = db.execute(
-            select(func.count(models.CulturePlace.id)).where(
-                models.CulturePlace.origin.is_(None),
-                models.CulturePlace.osm_id.is_not(None),
-            )
-        ).scalar_one()
-        demo_count = sum(
-            1
-            for place, lon, lat in db.execute(
-                select(
-                    models.CulturePlace,
-                    func.ST_X(cast(models.CulturePlace.geom, Geometry(geometry_type="POINT", srid=4326))),
-                    func.ST_Y(cast(models.CulturePlace.geom, Geometry(geometry_type="POINT", srid=4326))),
-                ).where(
-                    models.CulturePlace.origin.is_(None),
-                    models.CulturePlace.osm_id.is_(None),
-                )
-            ).all()
-            if _infer_demo_origin(place, float(lon), float(lat), demo_places)
-        )
-        return {"osm": int(osm_count), "demo": demo_count}
-
-    osm_result = db.execute(
-        text("""
-            UPDATE culture_place
-            SET origin = 'osm'
-            WHERE origin IS NULL AND osm_id IS NOT NULL
-        """)
-    )
-    demo_result = 0
-    for demo in demo_places:
-        result = db.execute(
-            text("""
-                UPDATE culture_place
-                SET origin = 'demo'
-                WHERE origin IS NULL
-                  AND osm_id IS NULL
-                  AND name = :name
-                  AND ST_DWithin(
-                      geom,
-                      ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
-                      1
-                  )
-            """),
-            demo,
-        )
-        demo_result += max(0, result.rowcount or 0)
-    return {"osm": max(0, osm_result.rowcount or 0), "demo": demo_result}
 
 
 def _load_demo_places() -> list[dict[str, Any]]:
@@ -621,13 +573,6 @@ def _apply_result(
         "size_priority": result.size_priority,
         "classification_evidence": list(result.evidence),
     }
-    result_fields = tuple(desired)
-    classification_changed = any(
-        getattr(place, field) != desired[field]
-        for field in result_fields
-        if field not in {"taxonomy_version"}
-    )
-    first_classification = place.classified_at is None
     force_radius = result.exclusion_reason == "outside_railway_radius"
     restore_radius = (
         place.classification_locked
@@ -635,6 +580,24 @@ def _apply_result(
         and distance is not None
     )
     allow_classification_update = not place.classification_locked or force_radius or restore_radius
+    skipped_radius_fields = {
+        "category",
+        "subcategory",
+        "object_class",
+        "size_priority",
+        "classification_evidence",
+    } if force_radius else set()
+    writable_fields = set(desired) if allow_classification_update else set()
+    applicable_desired = {
+        field: value
+        for field, value in desired.items()
+        if field in writable_fields and field not in skipped_radius_fields
+    }
+    classification_changed = allow_classification_update and any(
+        getattr(place, field) != value
+        for field, value in applicable_desired.items()
+    )
+    first_classification = place.classified_at is None
     classification_applied = allow_classification_update and (
         classification_changed or first_classification
     )
@@ -642,20 +605,9 @@ def _apply_result(
         if not dry_run and (
             not place.classification_locked or force_radius or restore_radius
         ):
-            for field, value in desired.items():
-                if (
-                    field in {
-                        "category",
-                        "subcategory",
-                        "object_class",
-                        "size_priority",
-                        "classification_evidence",
-                    }
-                    and force_radius
-                ):
-                    continue
+            for field, value in applicable_desired.items():
                 setattr(place, field, value)
-        if not dry_run and (classification_changed or first_classification):
+        if not dry_run and classification_applied:
             place.classified_at = now
             if not place.classification_locked:
                 place.taxonomy_version = result.taxonomy_version
@@ -678,10 +630,11 @@ def _apply_result(
         description_changed = False
 
     new = dict(old)
-    new.update(desired)
-    if classification_changed or first_classification:
-        new["taxonomy_version"] = result.taxonomy_version
+    new.update(applicable_desired)
+    if classification_applied:
         new["classified_at"] = now
+        if not place.classification_locked:
+            new["taxonomy_version"] = result.taxonomy_version
     if effective is not None and description_changed:
         new["effective_description_source"] = effective.effective_description_source
         new["description_quality"] = effective.description_quality
@@ -885,11 +838,6 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Повторно проверить эффективное описание для всех объектов.",
     )
-    parser.add_argument(
-        "--backfill-origin",
-        action="store_true",
-        help="Определить происхождение существующих строк без перезаписи неизвестных.",
-    )
     args = parser.parse_args(argv)
     taxonomy = load_taxonomy()
     ensure_taxonomy_schema(engine)
@@ -899,7 +847,6 @@ def main(argv: list[str] | None = None) -> None:
             db,
             taxonomy,
             dry_run=args.dry_run,
-            backfill_origin=args.backfill_origin,
             recompute_descriptions=args.recompute_descriptions,
             reports_dir=REPORTS_DIR if args.report else None,
         )
@@ -909,6 +856,14 @@ def main(argv: list[str] | None = None) -> None:
             f"описаний {summary['description_updates']}, "
             f"расстояний {summary['distance_updates']}."
         )
+        suppressed = summary["r001_suppressed_differences"]
+        if any(suppressed.values()):
+            print(
+                "R-001: отличия намеренно не записываются — "
+                f"size_priority {suppressed['size_priority']}, "
+                "classification_evidence "
+                f"{suppressed['classification_evidence']}."
+            )
     except Exception:
         db.rollback()
         raise

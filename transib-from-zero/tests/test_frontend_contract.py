@@ -36,12 +36,18 @@ class FrontendTaxonomyContractTests(unittest.TestCase):
         self.assertIn("hiddenTypes.object_class", self.app_js)
 
     def test_card_uses_effective_description_and_taxonomy_labels(self):
-        self.assertIn("place.effective_description", self.app_js)
+        self.assertIn("function getPlaceDescription(place)", self.app_js)
+        self.assertIn(
+            "return typeof place.effective_description === 'string'",
+            self.app_js,
+        )
         self.assertIn(
             "place.effective_description_source !== 'ai_summary'",
             self.app_js,
         )
+        self.assertIn("const demoHtml = p.origin === 'demo'", self.app_js)
         self.assertIn("Демонстрационный объект", self.app_js)
+        self.assertIn("const effectiveDescription = getPlaceDescription(p)", self.app_js)
         self.assertIn("getSubcategoryLabel", self.app_js)
         self.assertIn("getObjectClassLabel", self.app_js)
 
