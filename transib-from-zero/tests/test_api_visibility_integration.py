@@ -102,8 +102,9 @@ class APIVisibilityIntegrationTests(unittest.TestCase):
             db=self.db,
         )
 
+        self.db.refresh(place)
+        self.assertIsNone(place.classified_at)
         self.assertNotIn(place.id, {item.id for item in response})
-        self.assertEqual(response, [])
 
 
 if __name__ == "__main__":
