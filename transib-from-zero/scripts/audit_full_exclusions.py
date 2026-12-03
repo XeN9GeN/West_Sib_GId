@@ -2,12 +2,13 @@
 
 import csv
 import json
+import os
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 
-from app.database import engine
 from app.taxonomy import load_taxonomy
 
 
@@ -203,9 +204,28 @@ def verify_test_database(connection):
     return database_name
 
 
+def resolve_test_database_url():
+    database_url = os.getenv("TEST_DATABASE_URL")
+    if not database_url:
+        raise RuntimeError(
+            "Аудит запрещён: переменная TEST_DATABASE_URL не задана. "
+            "Рабочая БД transsib и конфигурация backend по умолчанию не используются."
+        )
+
+    url = make_url(database_url)
+    configured_database = url.database
+    if configured_database != "transsib_test":
+        raise RuntimeError(
+            f"Аудит запрещён: до подключения обнаружена БД «{configured_database}» "
+            "в TEST_DATABASE_URL; разрешена только transsib_test."
+        )
+    return database_url, configured_database
+
+
 def main():
     taxonomy = load_taxonomy()
-    audit_engine = create_engine(engine.url, connect_args={"connect_timeout": 5})
+    test_database_url, configured_database = resolve_test_database_url()
+    audit_engine = create_engine(test_database_url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
     query = text("""
@@ -337,7 +357,7 @@ def main():
             "poi_wikidata_id": row["poi_wikidata_id"] or "",
             "subject_wikidata": row["subject_wikidata"] or "",
             "railway_distance_m": "" if distance is None else round(distance, 2),
-            "within_2500m": "yes" if in_radius else "no",
+            "within_2500m": "yes" if in_radius else ("no" if distance is not None else "unknown"),
             "close_to_boundary": "yes" if close_to_boundary else "no",
             "longitude": row["longitude"] or "",
             "latitude": row["latitude"] or "",
@@ -451,7 +471,7 @@ def main():
           AND railway_distance_checked_at IS NOT NULL
           AND railway_distance_m IS NOT NULL
     """)
-    audit_engine = create_engine(engine.url, connect_args={"connect_timeout": 5})
+    audit_engine = create_engine(test_database_url, pool_pre_ping=True, connect_args={"connect_timeout": 5})
     try:
         with audit_engine.connect() as connection:
             visibility_database_name = verify_test_database(connection)
@@ -470,6 +490,7 @@ def main():
         "",
         "## Подключение",
         "",
+        f"- БД из конфигурации до подключения: `{configured_database}`.",
         f"- Фактическая БД: `{database_name}`.",
         "- Транзакция: `READ ONLY`.",
         "- Подключение к другой БД запрещено проверкой `current_database()`.",
