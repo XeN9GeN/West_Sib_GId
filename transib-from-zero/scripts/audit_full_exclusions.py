@@ -396,7 +396,7 @@ def main():
         pair_counts[pair]["objects"] += 1
         pair_recommendations[pair][recommendation] += 1
         pair_reason_counts[pair][row["exclusion_reason"] or "(без причины)"] += 1
-        if not row["railway_distance_m"]:
+        if row["railway_distance_m"] is None:
             pair_problem_counts[pair]["неизвестная дистанция"] += 1
         if not str(row["short_description"] or "").strip() and not str(row["history"] or "").strip() and not str(row["ai_summary"] or "").strip():
             pair_problem_counts[pair]["нет текста описания"] += 1
