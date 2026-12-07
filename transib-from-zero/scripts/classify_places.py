@@ -217,6 +217,7 @@ def classify_places(
     return summary
 
 
+
 def _update_railway_distances(
     db: Session,
     radius: int,
@@ -224,6 +225,8 @@ def _update_railway_distances(
     place_ids: list[int] | None,
 ) -> int:
     id_filter = "AND cp.id IN :place_ids" if place_ids is not None else ""
+    search_radius = radius + 0.01
+
     if dry_run:
         statement = text(f"""
                 SELECT COUNT(*)
@@ -233,32 +236,53 @@ def _update_railway_distances(
                            (
                                SELECT MIN(ST_Distance(cp.geom, r.geom::geography))
                                FROM raw_railway_points AS r
-                               WHERE ST_DWithin(cp.geom, r.geom::geography, :radius_m)
+                               WHERE ST_DWithin(
+                                   cp.geom,
+                                   r.geom::geography,
+                                   :search_radius
+                               )
                            ) AS distance_m
                     FROM culture_place AS cp
                     WHERE true {id_filter}
                 ) AS distances
                 WHERE railway_distance_checked_at IS NULL
-                   OR railway_distance_m IS DISTINCT FROM distance_m
+                   OR railway_distance_m IS DISTINCT FROM
+                      CASE
+                          WHEN distance_m <= :radius_m THEN distance_m
+                          ELSE NULL
+                      END
             """)
         if place_ids is not None:
             statement = statement.bindparams(bindparam("place_ids", expanding=True))
-        params = {"radius_m": radius}
+
+        params = {
+            "radius_m": radius,
+            "search_radius": search_radius,
+        }
         if place_ids is not None:
             params["place_ids"] = place_ids
+
         changed = db.execute(statement, params).scalar_one()
         return int(changed)
 
     statement = text(f"""
             UPDATE culture_place AS cp
-            SET railway_distance_m = distances.distance_m,
+            SET railway_distance_m = CASE
+                    WHEN distances.distance_m <= :radius_m
+                    THEN distances.distance_m
+                    ELSE NULL
+                END,
                 railway_distance_checked_at = now()
             FROM (
                 SELECT candidate.id,
                        (
                            SELECT MIN(ST_Distance(candidate.geom, r.geom::geography))
                            FROM raw_railway_points AS r
-                           WHERE ST_DWithin(candidate.geom, r.geom::geography, :radius_m)
+                           WHERE ST_DWithin(
+                               candidate.geom,
+                               r.geom::geography,
+                               :search_radius
+                           )
                        ) AS distance_m
                 FROM culture_place AS candidate
                 WHERE true {id_filter.replace("cp.", "candidate.")}
@@ -266,14 +290,24 @@ def _update_railway_distances(
             WHERE distances.id = cp.id
               AND (
                   cp.railway_distance_checked_at IS NULL
-                  OR cp.railway_distance_m IS DISTINCT FROM distances.distance_m
+                  OR cp.railway_distance_m IS DISTINCT FROM
+                     CASE
+                         WHEN distances.distance_m <= :radius_m
+                         THEN distances.distance_m
+                         ELSE NULL
+                     END
               )
         """)
     if place_ids is not None:
         statement = statement.bindparams(bindparam("place_ids", expanding=True))
-    params = {"radius_m": radius}
+
+    params = {
+        "radius_m": radius,
+        "search_radius": search_radius,
+    }
     if place_ids is not None:
         params["place_ids"] = place_ids
+
     result = db.execute(statement, params)
     return max(0, result.rowcount or 0)
 
