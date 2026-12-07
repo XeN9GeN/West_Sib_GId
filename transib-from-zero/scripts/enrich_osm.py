@@ -173,6 +173,7 @@ def _metadata_query(pattern, group_by):
                (SAMPLE(STR(?image)) AS ?imageValue)
                (SAMPLE(STR(?wikipedia)) AS ?wikipediaValue)
                (SAMPLE(STR(?coordinates)) AS ?coordinatesValue)
+               (SAMPLE(?heritageStatus) AS ?heritageStatusValue)
         WHERE {{
             {pattern}
             OPTIONAL {{ ?item rdfs:label ?labelRu . FILTER(LANG(?labelRu) = "ru") }}
@@ -191,6 +192,7 @@ def _metadata_query(pattern, group_by):
                            schema:isPartOf <https://ru.wikipedia.org/> .
             }}
             OPTIONAL {{ ?item wdt:P625 ?coordinates }}
+            OPTIONAL {{ ?item wdt:P1435 ?heritageStatus }}
         }}
         GROUP BY {group_by}
     """
@@ -623,6 +625,9 @@ def _metadata_from_binding(qid, binding, commons_by_filename):
             or _binding_value(binding, "descriptionEnValue")
         ),
         "wikipedia_url": _binding_value(binding, "wikipediaValue"),
+        "wikidata_heritage_status": bool(
+            _binding_value(binding, "heritageStatusValue")
+        ),
         "image_url": commons.get("image_url"),
         "image_page_url": commons.get("image_page_url"),
         "image_attribution": commons.get("image_attribution"),
@@ -897,6 +902,7 @@ def _classify_promotion_candidate(poi, taxonomy):
             "name": name,
             "tags": tags,
             "wikidata_id": poi.wikidata_id or tags.get("wikidata"),
+            "wikidata_heritage_status": poi.wikidata_heritage_status is True,
             "wikidata_description": poi.wikidata_description,
             "wikipedia_extract": poi.wikipedia_extract,
             "wikipedia_url": poi.wikipedia_url,

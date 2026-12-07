@@ -96,7 +96,7 @@ categories:
         legacy_type1: human
         legacy_type2: monument
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 0.8
         match:
@@ -111,7 +111,7 @@ categories:
         legacy_type1: human
         legacy_type2: monument
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.5
         match:
@@ -139,7 +139,7 @@ categories:
         legacy_type1: human
         legacy_type2: monument
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.2
         match:
@@ -166,7 +166,7 @@ categories:
         legacy_type1: human
         legacy_type2: architecture
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.2
         match:
@@ -179,7 +179,7 @@ categories:
         legacy_type1: human
         legacy_type2: architecture
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.4
         match:
@@ -196,7 +196,7 @@ categories:
         legacy_type1: human
         legacy_type2: monument
         default_class: both
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 2.0
         match:
@@ -242,7 +242,7 @@ categories:
         legacy_type1: human
         legacy_type2: architecture
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.2
         match:
@@ -332,7 +332,7 @@ categories:
         legacy_type1: human
         legacy_type2: theater
         default_class: tourism
-        significance: review
+        significance: require
         significance_kind: tourism
         base_priority: 0.9
         match:
@@ -360,7 +360,7 @@ categories:
         legacy_type1: human
         legacy_type2: temple
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.4
         match:
@@ -373,7 +373,7 @@ categories:
         legacy_type1: human
         legacy_type2: temple
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.4
         match:
@@ -386,7 +386,7 @@ categories:
         legacy_type1: human
         legacy_type2: temple
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.2
         match:
@@ -399,7 +399,7 @@ categories:
         legacy_type1: human
         legacy_type2: temple
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.0
         match:
@@ -412,7 +412,7 @@ categories:
         legacy_type1: human
         legacy_type2: temple
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 1.4
         match:
@@ -426,7 +426,7 @@ categories:
         legacy_type1: human
         legacy_type2: temple
         default_class: heritage
-        significance: review
+        significance: require
         significance_kind: cultural
         base_priority: 0.8
         match:
@@ -552,7 +552,7 @@ categories:
         legacy_type1: human
         legacy_type2: monument
         default_class: tourism
-        significance: review
+        significance: require
         significance_kind: tourism
         base_priority: 0.6
         match:
@@ -566,7 +566,7 @@ categories:
         legacy_type1: human
         legacy_type2: architecture
         default_class: tourism
-        significance: review
+        significance: require
         significance_kind: tourism
         base_priority: 1.0
         match:

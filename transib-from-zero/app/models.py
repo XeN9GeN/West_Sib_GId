@@ -75,6 +75,12 @@ class OSMPOI(Base):
     tags = Column(JSON, nullable=False)
     geom = Column(Geometry(geometry_type="POINT", srid=4326), nullable=False)
     wikidata_id = Column(String(32), nullable=True)
+    wikidata_heritage_status = Column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
     wikidata_label = Column(String(512), nullable=True)
     wikidata_description = Column(Text, nullable=True)
     wikipedia_extract = Column(Text, nullable=True)

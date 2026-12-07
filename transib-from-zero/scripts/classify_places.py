@@ -15,7 +15,7 @@ from geoalchemy2 import Geometry
 from app import models
 from app.database import SessionLocal, engine
 from app.description_quality import EffectiveDescription, pick_effective_description
-from app.migrations import ensure_taxonomy_schema
+from app.migrations import ensure_osm_enrichment_schema, ensure_taxonomy_schema
 from app.taxonomy import Classification, classify, load_taxonomy, normalize_name
 
 
@@ -840,6 +840,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     taxonomy = load_taxonomy()
+    ensure_osm_enrichment_schema(engine)
     ensure_taxonomy_schema(engine)
     db = SessionLocal()
     try:

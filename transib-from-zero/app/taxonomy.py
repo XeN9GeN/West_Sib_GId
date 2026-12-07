@@ -355,19 +355,19 @@ def classify(facts: Mapping[str, Any], taxonomy: Mapping[str, Any] | None = None
     )
 
     reason = None
-    if not significant:
-        if subcategory["significance"] in {"include", "review"}:
-            decision = "pending_review"
-            reason = "pending_review"
-        else:
-            decision = "excluded"
-            reason = (
-                "insufficient_tourism_value"
-                if subcategory["significance_kind"] == "tourism"
-                else "insufficient_cultural_significance"
-            )
-    else:
+    significance_mode = subcategory["significance"]
+    if significant or significance_mode == "include":
         decision = "include"
+    elif significance_mode == "review":
+        decision = "pending_review"
+        reason = "pending_review"
+    else:
+        decision = "excluded"
+        reason = (
+            "insufficient_tourism_value"
+            if subcategory["significance_kind"] == "tourism"
+            else "insufficient_cultural_significance"
+        )
 
     priority = float(subcategory["base_priority"])
     priority += 0.5 if any(item["rule"] == "wikipedia_article" for item in evidence) else 0

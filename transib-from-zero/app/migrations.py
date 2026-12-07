@@ -63,6 +63,7 @@ def ensure_osm_enrichment_schema(engine):
     with engine.begin() as connection:
         for column, definition in (
             ("wikidata_id", "VARCHAR(32)"),
+            ("wikidata_heritage_status", "BOOLEAN DEFAULT false NOT NULL"),
             ("wikidata_label", "VARCHAR(512)"),
             ("wikidata_description", "TEXT"),
             ("wikipedia_extract", "TEXT"),
