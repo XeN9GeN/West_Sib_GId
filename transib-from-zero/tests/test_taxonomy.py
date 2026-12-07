@@ -109,7 +109,8 @@ class TaxonomyTests(unittest.TestCase):
             self.taxonomy,
         )
         self.assertEqual(locomotive.subcategory, "locomotives_rolling_stock")
-        self.assertEqual(locomotive.decision, "pending_review")
+        self.assertEqual(locomotive.decision, "excluded")
+        self.assertEqual(locomotive.exclusion_reason, "insufficient_cultural_significance")
         self.assertEqual(locomotive.object_class, "both")
 
         station = classify(
@@ -124,7 +125,8 @@ class TaxonomyTests(unittest.TestCase):
             {"name": "Памятник", "tags": {"historic": "memorial", "heritage": "98"}},
             self.taxonomy,
         )
-        self.assertEqual(memorial.decision, "pending_review")
+        self.assertEqual(memorial.decision, "excluded")
+        self.assertEqual(memorial.exclusion_reason, "insufficient_cultural_significance")
 
         protected = classify(
             {"name": "Охраняемый вокзал", "tags": {"building": "train_station", "heritage": "4"}},
@@ -144,7 +146,8 @@ class TaxonomyTests(unittest.TestCase):
             },
             self.taxonomy,
         )
-        self.assertEqual(result.decision, "pending_review")
+        self.assertEqual(result.decision, "excluded")
+        self.assertEqual(result.exclusion_reason, "insufficient_cultural_significance")
         self.assertEqual(result.evidence, ())
 
     def test_ai_summary_significance_requires_all_three_permission_levels(self):
@@ -156,6 +159,7 @@ class TaxonomyTests(unittest.TestCase):
             if subcategory["id"] == "railway_museums"
         )
         railway_museum["trust_ai_summary_as_evidence"] = True
+        railway_museum["significance"] = "review"
         facts = {
             "name": "Железнодорожный музей",
             "tags": {"tourism": "museum", "museum": "railway"},
@@ -202,7 +206,8 @@ class TaxonomyTests(unittest.TestCase):
             },
             self.taxonomy,
         )
-        self.assertEqual(memorial.decision, "pending_review")
+        self.assertEqual(memorial.decision, "excluded")
+        self.assertEqual(memorial.exclusion_reason, "insufficient_cultural_significance")
         self.assertNotIn("mkrf_registry", {item["rule"] for item in memorial.evidence})
 
     def test_religious_tag_does_not_assign_heritage_class(self):
@@ -212,7 +217,55 @@ class TaxonomyTests(unittest.TestCase):
         )
         self.assertEqual(mosque.subcategory, "mosques")
         self.assertEqual(mosque.object_class, "unclassified")
-        self.assertEqual(mosque.decision, "pending_review")
+        self.assertEqual(mosque.decision, "excluded")
+        self.assertEqual(mosque.exclusion_reason, "insufficient_cultural_significance")
+
+    def test_taxonomy_version_and_approved_significance_modes(self):
+        self.assertEqual(self.taxonomy["version"], "1.1")
+        modes = [
+            subcategory["significance"]
+            for category in self.taxonomy["categories"]
+            for subcategory in category["subcategories"]
+        ]
+        self.assertNotIn("review", modes)
+        self.assertEqual(modes.count("require"), 25)
+        self.assertEqual(modes.count("include"), 10)
+
+    def test_include_review_and_require_have_distinct_semantics(self):
+        facts = {
+            "name": "Железнодорожный музей",
+            "tags": {"tourism": "museum", "museum": "railway"},
+        }
+
+        include_result = classify(facts, self.taxonomy)
+        self.assertEqual(include_result.subcategory, "railway_museums")
+        self.assertEqual(include_result.decision, "include")
+        self.assertEqual(include_result.evidence, ())
+
+        review_taxonomy = deepcopy(self.taxonomy)
+        self._set_significance(review_taxonomy, "railway_museums", "review")
+        review_result = classify(facts, review_taxonomy)
+        self.assertEqual(review_result.decision, "pending_review")
+        self.assertEqual(review_result.exclusion_reason, "pending_review")
+
+        facts_with_strong_evidence = {
+            **facts,
+            "tags": {**facts["tags"], "heritage": "4"},
+        }
+        reviewed_result = classify(facts_with_strong_evidence, review_taxonomy)
+        self.assertEqual(reviewed_result.decision, "include")
+        self.assertIn("heritage_status", {item["rule"] for item in reviewed_result.evidence})
+
+        require_taxonomy = deepcopy(self.taxonomy)
+        self._set_significance(require_taxonomy, "railway_museums", "require")
+        require_result = classify(facts, require_taxonomy)
+        self.assertEqual(require_result.decision, "excluded")
+        self.assertEqual(
+            require_result.exclusion_reason,
+            "insufficient_cultural_significance",
+        )
+        required_with_evidence = classify(facts_with_strong_evidence, require_taxonomy)
+        self.assertEqual(required_with_evidence.decision, "include")
 
     def test_only_selected_exclusion_rules_can_be_overridden(self):
         result = classify(
@@ -239,6 +292,14 @@ class TaxonomyTests(unittest.TestCase):
         )
         self.assertNotIn("app.models", imports)
         self.assertNotIn("models", imports)
+
+    def _set_significance(self, taxonomy, subcategory_id, significance):
+        for category in taxonomy["categories"]:
+            for subcategory in category["subcategories"]:
+                if subcategory["id"] == subcategory_id:
+                    subcategory["significance"] = significance
+                    return
+        self.fail(f"Не найдена подкатегория {subcategory_id}")
 
     def _subcategory(self, subcategory_id):
         return next(

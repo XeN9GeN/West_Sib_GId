@@ -53,6 +53,7 @@ class TaxonomyIntegrationTests(unittest.TestCase):
 
     def test_radius_includes_2499_and_excludes_2501_meters(self):
         near = self._add_demo("near", 2499)
+        boundary = self._add_demo("boundary", 2500)
         far = self._add_demo("far", 2501)
 
         summary = classify_places(
@@ -60,11 +61,14 @@ class TaxonomyIntegrationTests(unittest.TestCase):
             self.taxonomy,
             dry_run=False,
             reports_dir=None,
-            place_ids=[near.id, far.id],
+            place_ids=[near.id, boundary.id, far.id],
         )
 
         near_result = self.db.execute(
             select(models.CulturePlace).where(models.CulturePlace.id == near.id)
+        ).scalar_one()
+        boundary_result = self.db.execute(
+            select(models.CulturePlace).where(models.CulturePlace.id == boundary.id)
         ).scalar_one()
         far_result = self.db.execute(
             select(models.CulturePlace).where(models.CulturePlace.id == far.id)
@@ -72,10 +76,13 @@ class TaxonomyIntegrationTests(unittest.TestCase):
         self.assertIsNotNone(near_result.railway_distance_m)
         self.assertLessEqual(near_result.railway_distance_m, 2500)
         self.assertFalse(near_result.excluded_from_map)
+        self.assertIsNotNone(boundary_result.railway_distance_m)
+        self.assertLessEqual(boundary_result.railway_distance_m, 2500)
+        self.assertFalse(boundary_result.excluded_from_map)
         self.assertIsNone(far_result.railway_distance_m)
         self.assertTrue(far_result.excluded_from_map)
         self.assertEqual(far_result.exclusion_reason, "outside_railway_radius")
-        self.assertEqual(summary["classification_updates"], 2)
+        self.assertEqual(summary["classification_updates"], 3)
 
     def test_repeated_classification_does_not_update_checked_timestamps(self):
         place = self._add_demo("repeat", 100)

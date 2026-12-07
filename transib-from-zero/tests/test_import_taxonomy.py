@@ -46,6 +46,18 @@ class ImportTaxonomyTests(unittest.TestCase):
 
                 self.assertEqual(row["description_source"], expected_source)
 
+    def test_promotion_uses_wikidata_heritage_status_as_strong_evidence(self):
+        poi = models.OSMPOI(
+            osm_type="node",
+            osm_id=3,
+            tags={"historic": "memorial", "name": "Памятник"},
+            wikidata_id="Q42",
+            wikidata_heritage_status=True,
+        )
+        result = _classify_promotion_candidate(poi, load_taxonomy())
+        self.assertEqual(result.decision, "include")
+        self.assertIn("heritage_status", {item["rule"] for item in result.evidence})
+
     def test_promotion_classifies_hard_exclusions_from_taxonomy(self):
         poi = models.OSMPOI(
             osm_type="way",

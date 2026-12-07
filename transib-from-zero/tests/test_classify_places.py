@@ -1,13 +1,15 @@
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from geoalchemy2.elements import WKTElement
 
 from app import models
 from app.description_quality import EffectiveDescription
-from app.taxonomy import Classification, load_taxonomy
+from app.taxonomy import Classification, classify, load_taxonomy
 from scripts.classify_places import (
     _apply_result,
+    _classify_osm_place,
     _distance_meters,
     _find_demo_duplicates,
     _locked_result,
@@ -185,6 +187,68 @@ class ClassifyPlacesTests(unittest.TestCase):
         self.assertEqual(place.category, "heritage")
         self.assertEqual(place.subcategory, "monuments_memorials")
         self.assertEqual(place.exclusion_reason, "manual_exclusion")
+
+    def test_main_classifier_receives_wikidata_heritage_status(self):
+        place = SimpleNamespace(
+            name="Памятник",
+            ai_summary=None,
+            ai_summary_sources=None,
+            ai_summary_significance_verified=False,
+        )
+        poi = SimpleNamespace(
+            tags={"historic": "memorial"},
+            wikidata_id="Q42",
+            wikidata_heritage_status=True,
+            wikidata_description=None,
+            wikipedia_extract=None,
+            wikipedia_url=None,
+            wikivoyage_extract=None,
+            wikivoyage_url=None,
+        )
+        result = _classify_osm_place(
+            place,
+            poi,
+            self.taxonomy,
+            EffectiveDescription(None, None, "empty"),
+        )
+        self.assertEqual(result.decision, "include")
+        self.assertIn("heritage_status", {item["rule"] for item in result.evidence})
+
+    def test_apply_does_not_overwrite_locked_pending_review_after_taxonomy_change(self):
+        place = self._place()
+        place.classified_at = datetime(2026, 1, 15, tzinfo=timezone.utc)
+        place.classification_locked = True
+        place.excluded_from_map = True
+        place.exclusion_reason = "pending_review"
+        place.category = "heritage"
+        place.subcategory = "monuments_memorials"
+        place.object_class = "heritage"
+        place.taxonomy_version = "1.0"
+
+        automatic_result = classify(
+            {"name": "Памятник", "tags": {"historic": "memorial"}},
+            self.taxonomy,
+        )
+        self.assertEqual(automatic_result.decision, "excluded")
+
+        db = _DBStub()
+        changed, _ = _apply_result(
+            db,
+            place,
+            automatic_result,
+            100.0,
+            self.taxonomy,
+            EffectiveDescription(None, None, "empty"),
+            is_demo=False,
+            dry_run=False,
+        )
+        self.assertFalse(changed)
+        self.assertEqual(db.added, [])
+        self.assertTrue(place.classification_locked)
+        self.assertTrue(place.excluded_from_map)
+        self.assertEqual(place.exclusion_reason, "pending_review")
+        self.assertEqual(place.subcategory, "monuments_memorials")
+        self.assertEqual(place.taxonomy_version, "1.0")
 
     def test_demo_duplicate_matching_uses_distance_name_or_wikidata(self):
         demo = {

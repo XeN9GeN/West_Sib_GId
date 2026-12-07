@@ -359,6 +359,7 @@ def _classify_osm_place(
         "name": place.name,
         "tags": tags,
         "wikidata_id": poi.wikidata_id or place.wikidata_id,
+        "wikidata_heritage_status": poi.wikidata_heritage_status is True,
         "wikidata_description": poi.wikidata_description,
         "wikipedia_extract": poi.wikipedia_extract,
         "wikipedia_url": poi.wikipedia_url,

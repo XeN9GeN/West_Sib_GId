@@ -17,6 +17,21 @@ from scripts.enrich_osm import (
 
 
 class OSMEnrichmentTests(unittest.TestCase):
+    def test_wikidata_metadata_query_requests_heritage_status(self):
+        query = enrich_osm._metadata_query("VALUES ?item { wd:Q42 }", "?item")
+        self.assertIn("wdt:P1435 ?heritageStatus", query)
+        self.assertIn("SAMPLE(?heritageStatus) AS ?heritageStatusValue", query)
+
+    def test_wikidata_metadata_maps_heritage_status_as_boolean(self):
+        present = enrich_osm._metadata_from_binding(
+            "Q42",
+            {"heritageStatusValue": {"value": "http://www.wikidata.org/entity/Q123"}},
+            {},
+        )
+        absent = enrich_osm._metadata_from_binding("Q43", {}, {})
+        self.assertIs(present["wikidata_heritage_status"], True)
+        self.assertIs(absent["wikidata_heritage_status"], False)
+
     def test_wikimedia_requests_are_spaced_by_minimum_interval(self):
         with patch.object(
             enrich_osm,

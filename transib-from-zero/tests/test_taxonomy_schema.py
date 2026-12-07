@@ -52,6 +52,12 @@ class TaxonomySchemaTests(unittest.TestCase):
         self.assertTrue(columns["origin"].nullable)
         self.assertEqual(str(columns["origin"].server_default.arg), "osm")
 
+    def test_osm_poi_has_wikidata_heritage_status_column(self):
+        column = models.OSMPOI.__table__.columns["wikidata_heritage_status"]
+        self.assertIsInstance(column.type, Boolean)
+        self.assertFalse(column.nullable)
+        self.assertEqual(str(column.server_default.arg), "false")
+
     def test_audit_and_exclusion_registry_keep_required_constraints(self):
         audit = models.ClassificationAuditLog.__table__
         self.assertEqual(
