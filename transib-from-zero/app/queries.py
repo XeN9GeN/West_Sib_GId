@@ -18,7 +18,6 @@ AND railway_distance_checked_at IS NOT NULL
 AND railway_distance_m IS NOT NULL
 """.strip()
 
-_DESCRIPTION_QUALITIES = ("ok", "ok_ai_summary", "ok_manual")
 _OBJECT_CLASS_LABELS = {
     "heritage": "Наследие",
     "tourism": "Туризм",
@@ -218,15 +217,6 @@ def _culture_place_conditions(
                 else_=place.size_priority,
             )
         conditions.append(priority >= min_priority)
-
-        description_required_from_zoom = (
-            taxonomy["settings"]["zoom"]["description_required_from_zoom"]
-        )
-        if zoom >= description_required_from_zoom:
-            conditions.extend((
-                place.effective_description_source.is_not(None),
-                place.description_quality.in_(_DESCRIPTION_QUALITIES),
-            ))
     return conditions, geom_as_geometry
 
 

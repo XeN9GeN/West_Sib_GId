@@ -80,21 +80,38 @@ class MapQueryTests(unittest.TestCase):
         self.assertIn("object_class IN", sql)
         self.assertIn("type1 IN", sql)
         self.assertIn("type2 IN", sql)
-        self.assertIn("effective_description_source IS NOT NULL", sql)
-        self.assertIn("description_quality IN", sql)
+        where_sql = sql.split("WHERE", 1)[1]
+        self.assertNotIn("effective_description_source IS NOT NULL", where_sql)
+        self.assertNotIn("description_quality IN", where_sql)
         self.assertIn("ORDER BY culture_place.size_priority DESC, culture_place.id ASC", sql)
 
-    def test_zoom_below_description_threshold_keeps_description_filter_off(self):
-        query = build_culture_places_query(
-            "-10,-20,30,40",
-            zoom=10,
-            taxonomy=self.taxonomy,
-        )
-        sql = str(query.compile(dialect=postgresql.dialect()))
+    def test_missing_effective_description_does_not_filter_at_higher_zoom(self):
+        for zoom in (10, 11):
+            with self.subTest(zoom=zoom):
+                query = build_culture_places_query(
+                    "-10,-20,30,40",
+                    zoom=zoom,
+                    taxonomy=self.taxonomy,
+                )
+                count_query = build_culture_places_count_query(
+                    "-10,-20,30,40",
+                    zoom=zoom,
+                    taxonomy=self.taxonomy,
+                )
+                query_where = str(
+                    query.whereclause.compile(dialect=postgresql.dialect())
+                )
+                count_where = str(
+                    count_query.whereclause.compile(dialect=postgresql.dialect())
+                )
 
-        self.assertIn("size_priority >=", sql)
-        self.assertNotIn("effective_description_source IS NOT NULL", sql)
-        self.assertNotIn("description_quality IN", sql)
+                self.assertEqual(query_where, count_where)
+                self.assertIn("size_priority >=", query_where)
+                self.assertNotIn(
+                    "effective_description_source IS NOT NULL",
+                    query_where,
+                )
+                self.assertNotIn("description_quality IN", query_where)
 
     def test_demo_priority_cap_is_applied_only_when_configured(self):
         taxonomy = copy.deepcopy(self.taxonomy)
