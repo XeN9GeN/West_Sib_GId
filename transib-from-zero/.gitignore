@@ -4,3 +4,4 @@ data/osm/
 *.py[cod]
 *.dump
 *.sql
+*.xml 
