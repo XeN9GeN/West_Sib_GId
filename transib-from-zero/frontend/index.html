@@ -10,32 +10,90 @@
         <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
         
         <style>
+            :root {
+                color-scheme: light;
+                font-family: "Segoe UI", Arial, sans-serif;
+                color: #1f2933;
+                background: #e8edf1;
+            }
+
+            #sidebar, #sidebar *, #search-input, #legend-btn, #legend-panel, #load-status {
+                box-sizing: border-box;
+            }
             html, body { margin: 0; height: 100%; }
             #map { width: 100%; height: 100vh; background: #333; }
 
             #sidebar {
                 position: absolute;
                 top: 0; left: 0;
-                width: 300px; height: 100vh;
-                background: white;
+                width: 320px; height: 100vh;
+                background: #fff;
                 z-index: 1000;
-                box-shadow: 2px 0 5px rgba(0,0,0,0.3);
+                box-shadow: 4px 0 18px rgba(25, 42, 58, 0.14);
                 display: flex;
                 flex-direction: column;
-                padding-top: 70px;
+            }
+            .sidebar-header {
+                padding: 22px 18px 16px;
+                border-bottom: 1px solid #e6ebef;
+            }
+            .sidebar-header h1 {
+                margin: 0;
+                color: #183b56;
+                font-size: 19px;
+                line-height: 1.3;
+                font-weight: 700;
+            }
+            #places-count {
+                display: inline-block;
+                margin-top: 6px;
+                color: #637381;
+                font-size: 12px;
             }
             #places-list {
-                list-style: none; padding: 0; margin: 0;
-                overflow-y: auto; flex-grow: 1;
+                list-style: none;
+                padding: 8px;
+                margin: 0;
+                overflow-y: auto;
+                flex-grow: 1;
             }
-            #places-list li {
-                padding: 10px 15px;
-                border-bottom: 1px solid #eee;
+            .place-list-item { margin-bottom: 4px; }
+            .place-list-button {
+                display: flex;
+                align-items: flex-start;
+                gap: 10px;
+                width: 100%;
+                padding: 11px 10px;
+                border: 0;
+                border-radius: 8px;
+                background: transparent;
+                color: #263746;
+                text-align: left;
                 cursor: pointer;
+                font: inherit;
                 font-size: 14px;
+                line-height: 1.4;
             }
-            #places-list li:hover { background: #f0f8ff; }
-
+            .place-list-button:hover { background: #f0f6fa; }
+            .place-list-mark {
+                width: 11px;
+                height: 11px;
+                margin-top: 4px;
+                border: 2px solid #fff;
+                border-radius: 50%;
+                box-shadow: 0 0 0 1px rgba(31, 41, 51, 0.2);
+                flex: 0 0 11px;
+            }
+            #places-empty-state {
+                margin: 12px 18px;
+                padding: 14px;
+                border: 1px dashed #cbd5dc;
+                border-radius: 8px;
+                color: #637381;
+                font-size: 13px;
+                line-height: 1.5;
+            }
+            #places-empty-state[hidden] { display: none; }
 
             
             #search-input {
@@ -44,17 +102,20 @@
                 left: 50%;
                 transform: translateX(-50%);
                 z-index: 1000;
-                width: 300px;
-                padding: 10px 15px;
-                border: 2px solid rgba(0,0,0,0.2);
-                border-radius: 4px;
+                width: 320px;
+                max-width: calc(100vw - 360px);
+                box-sizing: border-box;
+                padding: 11px 14px;
+                border: 1px solid #cbd5dc;
+                border-radius: 9px;
                 font-size: 14px;
-                box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+                box-shadow: 0 3px 12px rgba(25, 42, 58, 0.16);
                 outline: none;
             }
 
             #search-input:focus {
-                border-color: #66afe9;
+                border-color: #2878a5;
+                box-shadow: 0 0 0 3px rgba(40, 120, 165, 0.18), 0 3px 12px rgba(25, 42, 58, 0.12);
             }
             
             #legend-btn {
@@ -62,14 +123,18 @@
                 top: 20px;
                 right: 20px;
                 z-index: 1000;
-                padding: 10px 15px;
-                background: white;
-                border: 2px solid rgba(0,0,0,0.2);
-                border-radius: 4px;
+                padding: 11px 15px;
+                background: #fff;
+                border: 1px solid #cbd5dc;
+                border-radius: 9px;
+                color: #263746;
                 cursor: pointer;
-                font-weight: bold;
-                box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+                font: inherit;
+                font-size: 14px;
+                font-weight: 600;
+                box-shadow: 0 3px 12px rgba(25, 42, 58, 0.16);
             }
+            #legend-btn:hover { background: #f4f8fa; }
 
             #legend-panel {
                 position: absolute;
@@ -79,36 +144,55 @@
                 width: 250px;
                 max-height: 80vh;
                 overflow-y: auto;
-                background: white;
-                border: 2px solid rgba(0,0,0,0.2);
-                border-radius: 4px;
-                padding: 15px;
-                box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+                background: #fff;
+                border: 1px solid #d5dee4;
+                border-radius: 10px;
+                padding: 16px;
+                box-shadow: 0 8px 24px rgba(25, 42, 58, 0.18);
                 display: none;
             }
 
             #legend-panel.active { display: block; }
 
-            .legend-section { margin-bottom: 15px; }
-            .legend-section h4 { margin: 0 0 10px 0; font-size: 14px; color: #333; border-bottom: 1px solid #ccc; padding-bottom: 5px; }
+            .legend-section { margin-bottom: 16px; }
+            .legend-section:last-child { margin-bottom: 0; }
+            .legend-section h4 {
+                margin: 0 0 8px;
+                padding-bottom: 7px;
+                border-bottom: 1px solid #e6ebef;
+                color: #455a6b;
+                font-size: 12px;
+                letter-spacing: 0.04em;
+                text-transform: uppercase;
+            }
 
             .legend-item {
                 display: flex;
                 justify-content: space-between;
                 align-items: center;
-                padding: 5px 0;
+                gap: 12px;
+                width: 100%;
+                padding: 8px;
+                border: 0;
+                border-radius: 6px;
+                background: transparent;
+                color: #263746;
+                text-align: left;
                 cursor: pointer;
-                user-select: none; 
+                font: inherit;
+                font-size: 13px;
+                user-select: none;
             }
-            .legend-item:hover { background: #f0f0f0; }
+            .legend-item:hover { background: #f0f6fa; }
+            .legend-item[aria-pressed="false"] { color: #778692; }
 
             .legend-subcategory {
                 display: flex;
                 align-items: center;
                 gap: 6px;
-                padding: 3px 0 3px 12px;
+                padding: 4px 8px 4px 18px;
                 font-size: 12px;
-                color: #555;
+                color: #637381;
             }
             .legend-subcategory-mark {
                 width: 8px;
@@ -118,28 +202,43 @@
             }
             #load-status {
                 position: absolute;
-                left: 320px;
+                left: 340px;
                 bottom: 20px;
                 z-index: 1000;
                 max-width: 420px;
-                padding: 8px 10px;
-                border-radius: 4px;
-                background: rgba(255,255,255,0.95);
-                box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+                padding: 9px 12px;
+                border: 1px solid #d5dee4;
+                border-radius: 8px;
+                background: rgba(255,255,255,0.97);
+                box-shadow: 0 3px 12px rgba(25, 42, 58, 0.14);
                 font-size: 12px;
-                color: #333;
+                color: #455a6b;
             }
+            #load-status:empty { display: none; }
             
-            .flag { font-weight: bold; font-family: monospace; font-size: 16px; }
-            .flag.on { color: green; }
-            .flag.off { color: red; }
+            .flag {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 22px;
+                height: 22px;
+                border-radius: 50%;
+                font-weight: 700;
+                font-size: 13px;
+            }
+            .flag.on { background: #e7f4ed; color: #237a4b; }
+            .flag.off { background: #eef1f3; color: #75828c; }
+            :focus-visible {
+                outline: 3px solid rgba(40, 120, 165, 0.55);
+                outline-offset: 2px;
+            }
 
             /* Стили для попапа Leaflet */
             .custom-popup .leaflet-popup-content-wrapper {
                 padding: 0;
-                border-radius: 8px;
+                border-radius: 12px;
                 overflow: hidden;
-                box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+                box-shadow: 0 8px 24px rgba(25, 42, 58, 0.24);
             }
 
             .custom-popup .leaflet-popup-content {
@@ -150,20 +249,23 @@
             .popup-card {
                 display: flex;
                 flex-direction: column;
-                background: white;
+                background: #fff;
             }
 
             .popup-header {
                 display: flex;
-                gap: 10px;
-                padding: 15px 15px 0 15px;
+                gap: 12px;
+                padding: 16px 16px 0;
             }
 
             .popup-icon-box {
-                width: 70px; height: 70px;
-                background: #f0f0f0;
-                border-radius: 8px;
-                display: flex; align-items: center; justify-content: center;
+                width: 70px;
+                height: 70px;
+                background: #edf3f6;
+                border-radius: 10px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
                 font-size: 32px;
                 flex-shrink: 0;
             }
@@ -171,76 +273,117 @@
             .popup-image-box {
                 flex-grow: 1;
                 height: 70px;
-                background: #e0e0e0;
-                border-radius: 8px;
+                background: #edf1f3;
+                border-radius: 10px;
                 overflow: hidden;
-                display: flex; align-items: center; justify-content: center;
-                color: #999; font-size: 12px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: #778692;
+                font-size: 12px;
             }
 
             .popup-image-box img {
-                width: 100%; height: 100%; object-fit: cover;
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
             }
 
             .popup-photo-attribution {
-                padding: 5px 15px 0 15px;
+                padding: 6px 16px 0;
                 font-size: 11px;
                 line-height: 1.3;
-                color: #666;
+                color: #637381;
             }
 
             .popup-fields {
-                padding: 10px 15px;
+                padding: 14px 16px 12px;
                 font-size: 13px;
-                color: #333;
+                color: #455a6b;
             }
 
             .popup-fields h3 {
-                margin: 0 0 5px 0;
-                font-size: 18px;
-                color: #111;
+                margin: 0 0 10px;
+                font-size: 19px;
+                line-height: 1.3;
+                color: #183b56;
+            }
+            .popup-tags {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-bottom: 10px;
+            }
+            .popup-tag {
+                padding: 4px 8px;
+                border-radius: 999px;
+                background: #edf4f7;
+                color: #315a70;
+                font-size: 11px;
+                line-height: 1.3;
+            }
+            .popup-demo-tag {
+                background: #fff2d6;
+                color: #795414;
+            }
+            .popup-location {
+                padding-top: 9px;
+                border-top: 1px solid #edf0f2;
+                color: #637381;
+                font-size: 12px;
+                line-height: 1.5;
             }
 
             .popup-description {
-                padding: 10px 15px;
-                max-height: 120px;
+                padding: 12px 16px;
+                max-height: 150px;
                 overflow-y: auto;
                 font-size: 13px;
-                line-height: 1.4;
-                color: #444;
-                border-top: 1px solid #eee;
-                border-bottom: 1px solid #eee;
-                background: #fafafa;
+                line-height: 1.55;
+                color: #384b59;
+                border-top: 1px solid #edf0f2;
+                border-bottom: 1px solid #edf0f2;
+                background: #f8fafb;
             }
             .popup-subcategory-label {
-                padding: 8px 15px;
+                padding: 12px 16px;
                 font-size: 12px;
-                color: #666;
-                border-top: 1px solid #eee;
+                color: #637381;
+                border-top: 1px solid #edf0f2;
+                border-bottom: 1px solid #edf0f2;
+                background: #f8fafb;
             }
 
             .popup-sources {
-                padding: 10px 15px 15px 15px;
+                padding: 12px 16px 16px;
                 font-size: 12px;
+                line-height: 1.6;
+                color: #455a6b;
             }
 
             .popup-sources a {
-                color: #2980b9;
+                color: #176b9a;
                 text-decoration: none;
-                margin-right: 10px;
+                margin-right: 8px;
                 word-break: break-all;
             }
+            .popup-sources a:hover { text-decoration: underline; }
         </style>
     </head>
     
     <body>
         <div id="map"></div>
-        <div id="sidebar">
+        <aside id="sidebar" aria-label="Объекты на карте">
+            <header class="sidebar-header">
+                <h1>Места на карте</h1>
+                <span id="places-count" aria-live="polite">Показано объектов: 0</span>
+            </header>
             <ul id="places-list"></ul>
-        </div>
+            <p id="places-empty-state" role="status" aria-live="polite" hidden></p>
+        </aside>
 
-        <input type="text" id="search-input" placeholder="Поиск по названию..." />
-        <button id="legend-btn">Легенда</button>
+        <input type="text" id="search-input" placeholder="Поиск по названию..." aria-label="Поиск по названию" />
+        <button id="legend-btn" type="button" aria-controls="legend-panel" aria-expanded="false">Легенда</button>
         <div id="load-status" role="status" aria-live="polite"></div>
 
         <div id="legend-panel">
