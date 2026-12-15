@@ -1,3 +1,4 @@
+
 import os
 import unittest
 import uuid
@@ -6,7 +7,6 @@ from unittest.mock import patch
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
 
 from scripts import backfill_origin
 
@@ -28,11 +28,15 @@ class BackfillOriginIntegrationTests(unittest.TestCase):
                     FROM information_schema.tables
                     WHERE table_schema = 'public'
                 """)).scalars())
+
             if "culture_place" not in tables:
                 raise unittest.SkipTest("В transsib_test отсутствует culture_place.")
+
         except SQLAlchemyError as error:
             cls.engine.dispose()
-            raise unittest.SkipTest(f"Тестовая БД недоступна: {error}") from error
+            raise unittest.SkipTest(
+                f"Тестовая БД недоступна: {error}"
+            ) from error
 
     @classmethod
     def tearDownClass(cls):
@@ -42,19 +46,26 @@ class BackfillOriginIntegrationTests(unittest.TestCase):
     def setUp(self):
         self.connection = self.engine.connect()
         self.transaction = self.connection.begin()
-        self.db = Session(
-            bind=self.connection,
-            join_transaction_mode="create_savepoint",
-        )
         self.prefix = "origin-backfill-" + uuid.uuid4().hex[:12]
 
     def tearDown(self):
-        self.db.close()
         self.transaction.rollback()
         self.connection.close()
 
     def test_origin_backfill_plan_and_write_touch_only_origin(self):
+        # Временно исключаем все существующие записи с NULL origin
+        # из backfill. Изменения будут отменены в tearDown().
+        self.connection.execute(text("""
+            UPDATE culture_place
+            SET origin = CASE
+                WHEN osm_id IS NOT NULL THEN 'osm'
+                ELSE 'demo'
+            END
+            WHERE origin IS NULL
+        """))
+
         osm_id = int(uuid.uuid4().int % 2_000_000_000) + 1
+
         osm_place_id = self._add_place(
             suffix="osm",
             osm_id=osm_id,
@@ -62,6 +73,7 @@ class BackfillOriginIntegrationTests(unittest.TestCase):
             longitude=83.0,
             latitude=55.0,
         )
+
         demo_place_id = self._add_place(
             suffix="demo",
             osm_id=None,
@@ -69,6 +81,7 @@ class BackfillOriginIntegrationTests(unittest.TestCase):
             longitude=83.1,
             latitude=55.1,
         )
+
         demo_places = [{
             "name": f"{self.prefix}-demo",
             "lon": 83.1,
@@ -79,18 +92,40 @@ class BackfillOriginIntegrationTests(unittest.TestCase):
             self.connection,
             demo_places,
         )
+
+        # В изолированном наборе должны быть ровно две тестовые записи.
         self.assertEqual(
             plan.counts,
-            {"osm": 1, "demo": 1, "unidentified": 0},
+            {
+                "osm": 1,
+                "demo": 1,
+                "unidentified": 0,
+            },
         )
 
-        with (
-            patch.object(backfill_origin, "EXPECTED_OSM_COUNT", 1),
-            patch.object(backfill_origin, "EXPECTED_DEMO_COUNT", 1),
+        # Подменяем ожидаемые количества только на время теста.
+        with patch.object(
+            backfill_origin,
+            "EXPECTED_OSM_COUNT",
+            1,
+        ), patch.object(
+            backfill_origin,
+            "EXPECTED_DEMO_COUNT",
+            1,
         ):
-            applied = backfill_origin.apply_backfill_plan(self.connection, plan)
+            applied = backfill_origin.apply_backfill_plan(
+                self.connection,
+                plan,
+            )
 
-        self.assertEqual(applied, {"osm": 1, "demo": 1})
+        self.assertEqual(
+            applied,
+            {
+                "osm": 1,
+                "demo": 1,
+            },
+        )
+
         rows = self.connection.execute(text("""
             SELECT id, origin, classified_at, railway_distance_checked_at,
                    railway_distance_m, category, subcategory, object_class,
@@ -102,10 +137,15 @@ class BackfillOriginIntegrationTests(unittest.TestCase):
             "osm_id": osm_place_id,
             "demo_id": demo_place_id,
         }).mappings().all()
+
+        self.assertEqual(len(rows), 2)
+
         by_id = {row["id"]: row for row in rows}
 
         self.assertEqual(by_id[osm_place_id]["origin"], "osm")
         self.assertEqual(by_id[demo_place_id]["origin"], "demo")
+
+        # Проверяем, что backfill изменил только origin.
         for row in rows:
             self.assertIsNone(row["classified_at"])
             self.assertIsNone(row["railway_distance_checked_at"])
