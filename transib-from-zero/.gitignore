@@ -1,1 +1,7 @@
-transib-from-zero/row_trailway_points.xml
+data/raw_trailway_points.xml
+data/osm/
+**/__pycache__/
+*.py[cod]
+*.dump
+*.sql
+*.xml 

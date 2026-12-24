@@ -10,46 +10,118 @@ let allPlaces = [];
 let searchQuery = "";
 let highlightedPlaceId = null;
 
+let taxonomy = null;
 const hiddenTypes = {
-    type1: new Set(),
-    type2: new Set()
+    category: new Set(),
+    object_class: new Set()
 };
+let placeLoadTimer = null;
+let placeLoadController = null;
+let placesLoadFailed = false;
 
-const type1Labels = { human: "Искусственный", nature: "Природные" };
-const type2Labels = {
-    museum: "Музеи", monument: "Памятники", architecture: "Архитектура",
-    theater: "Театры", temple: "Храмы", lake: "Озера",
-    river: "Реки", reserve: "Заповедники", forest: "Леса",
-    historic_nature: "Истор. природа"
-};
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, character => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    })[character]);
+}
 
+function safeHttpUrl(value) {
+    if (!value) return null;
+    try {
+        const url = new URL(value, window.location.origin);
+        return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+    } catch {
+        return null;
+    }
+}
+
+function getPlaceDescription(place) {
+    return typeof place.effective_description === 'string'
+        && place.effective_description.trim()
+        ? place.effective_description.trim()
+        : null;
+}
+
+function getAiSummarySourcesHtml(place) {
+    if (place.effective_description_source !== 'ai_summary') return '';
+    const sources = Array.isArray(place.ai_summary_sources)
+        ? place.ai_summary_sources
+        : [];
+    if (!sources.length) return '';
+
+    const links = sources.map(source => {
+        const url = safeHttpUrl(source.url);
+        if (!url) return '';
+        const label = source.title || new URL(url).hostname.replace(/^www\./, '');
+        return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+    }).filter(Boolean).join('<br>');
+    return links
+        ? `<div class="popup-sources"><b>Источники сводки:</b><br>${links}</div>`
+        : '';
+}
+
+function getSubcategoryLabel(subcategoryId) {
+    if (!taxonomy || !subcategoryId) return null;
+    for (const category of taxonomy.categories) {
+        for (const subcategory of category.subcategories) {
+            if (subcategory.id === subcategoryId) return subcategory.label;
+        }
+    }
+    return null;
+}
+
+function getObjectClassLabel(objectClassId) {
+    if (!taxonomy || !objectClassId) return null;
+    const objectClass = taxonomy.object_classes.find(item => item.id === objectClassId);
+    return objectClass ? objectClass.label : null;
+}
 
 
 function initLegend() {
-    const type1Container = document.getElementById('type1-list');
-    const type2Container = document.getElementById('type2-list');
-    
-    const railwayContainer = document.getElementById('railway-list');
-    const railwayDiv = document.createElement('div');
-    railwayDiv.className = 'legend-item';
-    railwayDiv.innerHTML = `<span>Транссиб</span><span class="flag on" id="flag-railway">+</span>`;
-    railwayDiv.onclick = toggleRailway;
-    railwayContainer.appendChild(railwayDiv);
+    if (!taxonomy) return;
+    const classContainer = document.getElementById('object-class-list');
+    const categoryContainer = document.getElementById('category-list');
 
-    Object.keys(type1Labels).forEach(key => {
-        const div = document.createElement('div');
-        div.className = 'legend-item';
-        div.innerHTML = `<span>${type1Labels[key]}</span><span class="flag on" id="flag-t1-${key}">+</span>`;
-        div.onclick = () => toggleFilter('type1', key, `flag-t1-${key}`);
-        type1Container.appendChild(div);
+    const railwayContainer = document.getElementById('railway-list');
+    const railwayButton = document.createElement('button');
+    railwayButton.type = 'button';
+    railwayButton.className = 'legend-item';
+    railwayButton.setAttribute('aria-pressed', 'true');
+    railwayButton.innerHTML = `<span>Транссиб</span><span class="flag on" id="flag-railway">+</span>`;
+    railwayButton.onclick = toggleRailway;
+    railwayContainer.appendChild(railwayButton);
+
+    taxonomy.object_classes.forEach(objectClass => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'legend-item';
+        button.setAttribute('aria-pressed', 'true');
+        const flagId = `flag-class-${objectClass.id}`;
+        button.innerHTML = `<span>${escapeHtml(objectClass.label)}</span><span class="flag on" id="${flagId}">+</span>`;
+        button.onclick = () => toggleFilter('object_class', objectClass.id, flagId);
+        classContainer.appendChild(button);
     });
 
-    Object.keys(type2Labels).forEach(key => {
-        const div = document.createElement('div');
-        div.className = 'legend-item';
-        div.innerHTML = `<span>${type2Labels[key]}</span><span class="flag on" id="flag-t2-${key}">+</span>`;
-        div.onclick = () => toggleFilter('type2', key, `flag-t2-${key}`);
-        type2Container.appendChild(div);
+    taxonomy.categories.forEach(category => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'legend-item';
+        button.setAttribute('aria-pressed', 'true');
+        const flagId = `flag-category-${category.id}`;
+        button.innerHTML = `<span>${escapeHtml(category.label)}</span><span class="flag on" id="${flagId}">+</span>`;
+        button.onclick = () => toggleFilter('category', category.id, flagId);
+        categoryContainer.appendChild(button);
+
+        category.subcategories.forEach(subcategory => {
+            const subDiv = document.createElement('div');
+            subDiv.className = 'legend-subcategory';
+            subDiv.innerHTML = `<span class="legend-subcategory-mark" style="background:${escapeHtml(subcategory.marker.color)}"></span>${escapeHtml(subcategory.label)}`;
+            categoryContainer.appendChild(subDiv);
+        });
     });
 }
 
@@ -66,6 +138,7 @@ function toggleFilter(typeCategory, typeValue, flagId) {
         flagEl.textContent = '-';
         flagEl.className = 'flag off';
     }
+    flagEl.parentElement.setAttribute('aria-pressed', String(!set.has(typeValue)));
 
     renderMarkers();
 }
@@ -75,31 +148,55 @@ function getPopupContent(p) {
         <i class="fa-solid ${p.marker.icon}"></i>
     </div>`;
 
+    const photoUrl = safeHttpUrl(p.photo_url);
     const imageHtml = `<div class="popup-image-box">
-        ${p.photo_url ? `<img src="${p.photo_url}" alt="${p.name}">` : 'Нет фото'}
+        ${photoUrl ? `<img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(p.name)}">` : 'Нет фото'}
     </div>`;
+    const attributionHtml = p.photo_attribution
+        ? `<div class="popup-photo-attribution">${escapeHtml(p.photo_attribution)}</div>`
+        : '';
 
-    const dateStr = p.creation_date ? ` • Год: ${p.creation_date}` : '';
+    const dateStr = p.creation_date ? ` · Год: ${escapeHtml(p.creation_date)}` : '';
+    const subcategory = getSubcategoryLabel(p.subcategory);
+    const objectClass = getObjectClassLabel(p.object_class);
+    const demoHtml = p.origin === 'demo'
+        ? '<span class="popup-tag popup-demo-tag">Демонстрационный объект</span>'
+        : '';
     const fieldsHtml = `<div class="popup-fields">
-        <h3>${p.name}</h3>
-        <div><b>Тип:</b> ${type1Labels[p.type1]} • ${type2Labels[p.type2]}</div>
-        <div><b>Координаты:</b> ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}${dateStr}</div>
+        <h3>${escapeHtml(p.name)}</h3>
+        <div class="popup-tags">
+            <span class="popup-tag">${escapeHtml(subcategory || p.subcategory || 'Подкатегория не указана')}</span>
+            <span class="popup-tag">${escapeHtml(objectClass || p.object_class || 'Класс не указан')}</span>
+            ${demoHtml}
+        </div>
+        <div class="popup-location"><b>Координаты:</b> ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}${dateStr}</div>
     </div>`;
 
-    const descHtml = `<div class="popup-description">
-        ${p.history || p.short_description || 'Описание отсутствует.'}
-    </div>`;
+    const effectiveDescription = getPlaceDescription(p);
+    const descHtml = effectiveDescription
+        ? `<div class="popup-description"><b>Описание</b><br>${escapeHtml(effectiveDescription)}</div>`
+        : '<div class="popup-subcategory-label">Подробное описание пока не указано.</div>';
+    const aiSourcesHtml = getAiSummarySourcesHtml(p);
 
     let sourcesHtml = '';
     if (p.sources && p.sources.length > 0) {
-        const links = p.sources.map(url => `<a href="${url}" target="_blank">${url}</a>`).join('');
-        sourcesHtml = `<div class="popup-sources"><b>Источники:</b><br>${links}</div>`;
+        const links = p.sources.map(source => {
+            const url = safeHttpUrl(source);
+            if (!url) return '';
+            const label = new URL(url).hostname.replace(/^www\./, '');
+            return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`;
+        }).filter(Boolean).join('');
+        if (links) {
+            sourcesHtml = `<div class="popup-sources"><b>Источники:</b><br>${links}</div>`;
+        }
     }
 
     return `<div class="popup-card">
         <div class="popup-header">${iconHtml}${imageHtml}</div>
+        ${attributionHtml}
         ${fieldsHtml}
         ${descHtml}
+        ${aiSourcesHtml}
         ${sourcesHtml}
     </div>`;
 }
@@ -111,11 +208,11 @@ function renderMarkers() {
     for (let key in markerRegistry) delete markerRegistry[key]; 
 
     allPlaces.forEach(p => {
-        const isType1Hidden = hiddenTypes.type1.has(p.type1);
-        const isType2Hidden = hiddenTypes.type2.has(p.type2);
+        const isCategoryHidden = hiddenTypes.category.has(p.category);
+        const isObjectClassHidden = hiddenTypes.object_class.has(p.object_class);
         const matchesSearch = p.name.toLowerCase().includes(searchQuery);
 
-        if (!isType1Hidden && !isType2Hidden && matchesSearch) {
+        if (!isCategoryHidden && !isObjectClassHidden && matchesSearch) {
             const isHighlighted = (p.id === highlightedPlaceId);
             
             const size = isHighlighted ? 36 : 20;
@@ -154,33 +251,108 @@ function renderMarkers() {
 }
 function renderSidebar() {
     const listContainer = document.getElementById('places-list');
+    const countElement = document.getElementById('places-count');
+    const emptyStateElement = document.getElementById('places-empty-state');
     listContainer.innerHTML = '';
+    let visibleCount = 0;
 
     allPlaces.forEach(place => {
         const marker = markerRegistry[place.id];
         if (!marker) return;
 
         const li = document.createElement('li');
-        li.innerHTML = `<span style="display:inline-block; width:10px; height:10px; background:${place.marker.color}; border-radius:50%; margin-right:8px;"></span> ${place.name}`;
-        
-        li.onclick = () => {
+        li.className = 'place-list-item';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'place-list-button';
+        button.setAttribute('aria-label', `Показать ${place.name} на карте`);
+        button.innerHTML = `<span class="place-list-mark" style="background:${place.marker.color}"></span><span>${escapeHtml(place.name)}</span>`;
+        button.onclick = () => {
             map.flyTo([place.lat, place.lon], 15, { duration: 1 });
             map.once('moveend', () => marker.openPopup());
         };
-        
+        li.appendChild(button);
         listContainer.appendChild(li);
+        visibleCount += 1;
     });
+
+    countElement.textContent = `Показано объектов: ${visibleCount}`;
+    emptyStateElement.hidden = visibleCount > 0;
+    if (visibleCount === 0) {
+        if (allPlaces.length > 0) {
+            emptyStateElement.textContent = 'Нет объектов по текущему поиску или фильтрам.';
+        } else if (placesLoadFailed) {
+            emptyStateElement.textContent = 'Не удалось загрузить список объектов.';
+        } else {
+            emptyStateElement.textContent = 'В этой области карты пока нет объектов.';
+        }
+    }
 }
 
 
 async function loadPlaces() {
     const bounds = map.getBounds();
     const bbox = `${bounds.getWest()},${bounds.getSouth()},${bounds.getEast()},${bounds.getNorth()}`;
+    if (placeLoadController) placeLoadController.abort();
+    placeLoadController = new AbortController();
 
-    const response = await fetch(`/api/culture_places?bbox=${bbox}`);
-    allPlaces = await response.json();
+    const params = new URLSearchParams({
+        bbox,
+        zoom: String(map.getZoom())
+    });
+    const statusElement = document.getElementById('load-status');
+    try {
+        const response = await fetch(`/api/culture_places?${params}`, {
+            signal: placeLoadController.signal
+        });
+        if (!response.ok) throw new Error(`Не удалось загрузить объекты культуры: ${response.status}`);
+        const places = await response.json();
+        if (!Array.isArray(places)) throw new Error('API вернул некорректный список объектов культуры.');
 
-    renderMarkers();
+        allPlaces = places;
+        placesLoadFailed = false;
+        if (statusElement) {
+            if (response.headers.get('X-Truncated') === 'true') {
+                statusElement.textContent = 'Показана неполная выборка объектов.';
+            } else {
+                statusElement.textContent = '';
+            }
+        }
+        renderMarkers();
+    } catch (error) {
+        if (error.name === 'AbortError') return;
+        allPlaces = [];
+        placesLoadFailed = true;
+        renderMarkers();
+        if (statusElement) statusElement.textContent = escapeHtml(error.message);
+    }
+}
+
+function schedulePlaceLoad() {
+    if (placeLoadTimer) window.clearTimeout(placeLoadTimer);
+    placeLoadTimer = window.setTimeout(loadPlaces, 250);
+}
+
+async function loadTaxonomy() {
+    const statusElement = document.getElementById('load-status');
+    try {
+        const response = await fetch('/api/taxonomy');
+        if (!response.ok) throw new Error(`Не удалось загрузить легенду: ${response.status}`);
+        const data = await response.json();
+        if (!Array.isArray(data.categories) || !Array.isArray(data.object_classes)) {
+            throw new Error('API вернул некорректную схему таксономии.');
+        }
+        taxonomy = data;
+        initLegend();
+        if (statusElement) statusElement.textContent = '';
+    } catch (error) {
+        taxonomy = null;
+        allPlaces = [];
+        renderMarkers();
+        if (statusElement) {
+            statusElement.textContent = `Ошибка загрузки легенды: ${escapeHtml(error.message)}`;
+        }
+    }
 }
 
 let railwayLayer = null;
@@ -241,6 +413,7 @@ function toggleRailway() {
         flagEl.className = 'flag off';
         if (railwayLayer) map.removeLayer(railwayLayer);
     }
+    flagEl.parentElement.setAttribute('aria-pressed', String(showRailway));
 }
 
 
@@ -287,11 +460,12 @@ searchInput.addEventListener('keydown', (e) => {
 });
 
 document.getElementById('legend-btn').onclick = () => {
-    document.getElementById('legend-panel').classList.toggle('active');
+    const panel = document.getElementById('legend-panel');
+    const isOpen = panel.classList.toggle('active');
+    document.getElementById('legend-btn').setAttribute('aria-expanded', String(isOpen));
 };
 
 loadRailway();
-loadPlaces();
-map.on('moveend', loadPlaces);
+loadTaxonomy().then(schedulePlaceLoad);
+map.on('moveend', schedulePlaceLoad);
 map.on('zoomend', loadRailway);
-initLegend();
