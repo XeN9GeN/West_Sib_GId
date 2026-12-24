@@ -1,5 +1,3 @@
-"""Общие условия видимости и запросы карты."""
-
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -27,7 +25,6 @@ _OBJECT_CLASS_LABELS = {
 
 
 def parse_bbox(bbox: str) -> tuple[float, float, float, float]:
-    """Проверяет bbox в формате minLon,minLat,maxLon,maxLat."""
     try:
         coordinates = tuple(float(part.strip()) for part in bbox.split(","))
     except (AttributeError, ValueError) as error:

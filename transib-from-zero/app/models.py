@@ -51,14 +51,14 @@ MARKER_STYLE = {
     Type2.historic_nature: {"color": "#f39c12", "icon": "fa-scroll", "shape": "star"},
 }
 
-class TrainCoord(Base):
+class TrainCoord(Base):#точки, вокруг которых идёт поиск культурных объектов
     __tablename__ = "train_coord"
     id = Column(Integer, primary_key=True)
     name = Column(String(128), nullable=False)
     geom = Column(Geography(geometry_type="POINT", srid=4326), nullable=False)
     search_radius_m = Column(Float, nullable=False, default=15000)
 
-class RawRailwayPoint(Base):
+class RawRailwayPoint(Base):#исходник точек ржд
     __tablename__ = "raw_railway_points"
     id = Column(Integer, primary_key = True)
     geom = Column(Geometry(geometry_type="Point", srid=4326), nullable = False)
@@ -66,7 +66,7 @@ class RawRailwayPoint(Base):
     km = Column(Integer, nullable=False)
     measure = Column(Float, nullable=False)
 
-class OSMPOI(Base):
+class OSMPOI(Base):#объекты из OSM
     __tablename__ = "osm_pois"
     id = Column(Integer, primary_key=True)
     osm_type = Column(String(16), nullable=False)
@@ -95,7 +95,7 @@ class OSMPOI(Base):
         UniqueConstraint("osm_type", "osm_id", name="uq_osm_pois_osm_identity"),
     )
 
-class OSMPOINearRailway(Base):
+class OSMPOINearRailway(Base):#отдельная таблица, в которой отмечаются OSM-объекты, попавшие в область близости железной дороги.
     __tablename__ = "osm_pois_near_railway"
     osm_poi_id = Column(
         Integer,
@@ -109,12 +109,12 @@ class Railway(Base):#ready lines
     name = Column(String(128), nullable=False)
     geom = Column(Geometry(geometry_type="MULTILINESTRING", srid=4326), nullable=False)
 
-class RailwayDetail(Base):
+class RailwayDetail(Base):#разные варианты тех готовых линий для разных зумов на карте
     __tablename__ = "railway_detail"
     zoom_level = Column(Integer, primary_key=True)
     geom = Column(Geometry(geometry_type="MULTILINESTRING", srid=4326), nullable=False)
 
-class CulturePlace(Base):
+class CulturePlace(Base):#объекты, подготовленные для использования в приложении и отображения на карте
     __tablename__ = "culture_place"
     __table_args__ = (
         Index(
@@ -173,7 +173,7 @@ class CulturePlace(Base):
         return MARKER_STYLE.get(self.type2, {"color": "#555", "icon": "fa-circle", "shape": "pin"})
 
 
-class ClassificationAuditLog(Base):
+class ClassificationAuditLog(Base):#история действий над классификацией объектов 
     __tablename__ = "classification_audit_log"
 
     id = Column(Integer, primary_key=True)
@@ -188,7 +188,7 @@ class ClassificationAuditLog(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
-class OSMPOIExclusionRegistry(Base):
+class OSMPOIExclusionRegistry(Base):#реестр исключенных OSM-объектов 
     __tablename__ = "osm_poi_exclusion_registry"
 
     id = Column(Integer, primary_key=True)

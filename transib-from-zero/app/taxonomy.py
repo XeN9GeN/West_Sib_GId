@@ -299,7 +299,6 @@ def validate_taxonomy(taxonomy: Any) -> None:
 
 
 def classify(facts: Mapping[str, Any], taxonomy: Mapping[str, Any] | None = None) -> Classification:
-    """Классифицирует факты; имя используется только для выбора подкатегории."""
     if not isinstance(facts, Mapping):
         raise TypeError("facts должен быть отображением")
     config = taxonomy if taxonomy is not None else load_taxonomy()
